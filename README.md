@@ -103,7 +103,7 @@ That last row is the classic minimal pair: chopsticks and bridge are both
 downstep in its conversion but cannot force it through aquestalk-server —
 yet.
 
-Typing IPA: on Android, Gboard already has an IPA layout (Settings →
+Typing IPA: on Android, [IPA Keyboard Kai](https://github.com/drkai-lab/ipa-keyboard-kai) is a Japanese-first IPA layout built for exactly this, and Gboard also has an IPA layout (Settings →
 Languages → add "International Phonetic Alphabet"; switch with the globe
 key), and there is a dedicated
 [IPA Keyboard](https://play.google.com/store/apps/details?id=com.edwardgreve.ipakeyboard)
@@ -190,7 +190,7 @@ IPA（International Phonetic Alphabet、国際音声記号）は、話しこと�
 ピッチの下がる位置で区別されます。前述のとおり、ipayomi は変換結果に
 下がり目を表示しますが、aquestalk-server 経由ではまだ強制できません。
 
-IPA の入力について: Android では Gboard に IPA 配列が標準で入っています
+IPA の入力について: Android では日本語優先配列の [IPA Keyboard Kai](https://github.com/drkai-lab/ipa-keyboard-kai) があり、Gboard にも IPA 配列が標準で入っています
 （設定→言語→「International Phonetic Alphabet」を追加し、地球儀キーで
 切り替え）。専用の
 [IPA Keyboard](https://play.google.com/store/apps/details?id=com.edwardgreve.ipakeyboard)
