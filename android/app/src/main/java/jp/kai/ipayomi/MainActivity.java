@@ -47,6 +47,14 @@ public class MainActivity extends Activity {
     private TextView status;
     private volatile boolean playing;
 
+    private LinearLayout linesBox;
+    private final java.util.List<EditText> lineInputs = new java.util.ArrayList<>();
+    private final java.util.List<Button> voiceChips = new java.util.ArrayList<>();
+    private int selectedVoice = 0;
+    private static final int[] VOICE_COLORS = {
+            0xFFC40000, 0xFFE91E63, 0xFF3F51B5, 0xFF009688,
+            0xFFFF9800, 0xFF9C27B0, 0xFF4CAF50, 0xFF795548};
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -54,58 +62,73 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(40, 40, 40, 40);
-        root.setBackgroundColor(Color.rgb(24, 24, 28));
+        root.setPadding(32, 32, 32, 32);
+        root.setBackgroundColor(Color.rgb(30, 32, 38));
 
-        TextView title = label("ipayomi", 28);
-        root.addView(title);
-        root.addView(label("IPA発音指定つき音読（aquestalk-server連携）", 14));
+        // Header like VOICEVOX: app name + play all
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        TextView title = label("ipayomi", 24);
+        title.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        header.addView(title);
+        Button playAll = new Button(this);
+        playAll.setText("▶ すべて再生");
+        playAll.setOnClickListener(v -> readAll(prefs));
+        header.addView(playAll);
+        Button stop = new Button(this);
+        stop.setText("■");
+        stop.setOnClickListener(v -> { playing = false; });
+        header.addView(stop);
+        root.addView(header);
 
-        textInput = new EditText(this);
-        textInput.setHint("読むテキスト。{ipa:/kʲoː/} のようにIPA指定も可");
-        textInput.setTextColor(Color.WHITE);
-        textInput.setHintTextColor(Color.GRAY);
-        textInput.setMinLines(4);
-        textInput.setGravity(android.view.Gravity.TOP);
-        root.addView(textInput);
+        // Voice character chips (VOICEVOX character selector style)
+        android.widget.HorizontalScrollView chipScroll =
+                new android.widget.HorizontalScrollView(this);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < VOICES.length; i++) {
+            Button chip = new Button(this);
+            chip.setText(VOICES[i]);
+            final int index = i;
+            chip.setOnClickListener(v -> selectVoice(index));
+            voiceChips.add(chip);
+            chips.addView(chip);
+        }
+        chipScroll.addView(chips);
+        root.addView(chipScroll);
+        selectVoice(0);
+
+        // Text lines, one utterance per row like the VOICEVOX editor
+        linesBox = new LinearLayout(this);
+        linesBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(linesBox);
+        addLine("ゆっくりしていってね。");
+        Button add = new Button(this);
+        add.setText("＋ 行を追加");
+        add.setOnClickListener(v -> addLine(""));
+        root.addView(add);
 
         ipaMode = new CheckBox(this);
         ipaMode.setText("全文をIPAとして読む");
         ipaMode.setTextColor(Color.WHITE);
         root.addView(ipaMode);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        voiceSpinner = new Spinner(this);
-        voiceSpinner.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, VOICES));
-        row.addView(voiceSpinner);
+        // Parameter sliders (VOICEVOX right-panel style)
+        root.addView(label("話速", 13));
         speedBar = new SeekBar(this);
-        speedBar.setMax(25); // 0.5 .. 3.0 in 0.1 steps
-        speedBar.setProgress(5); // 1.0
-        speedBar.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        row.addView(speedBar);
-        root.addView(row);
-        root.addView(label("声種 / 速度", 12));
+        speedBar.setMax(25);
+        speedBar.setProgress(5);
+        root.addView(speedBar);
 
+        root.addView(label("aquestalk-server URL", 13));
         serverInput = new EditText(this);
-        serverInput.setHint("aquestalk-server URL (例 http://192.168.1.10:8080)");
+        serverInput.setHint("http://192.168.1.10:8080");
         serverInput.setText(prefs.getString("server", "http://localhost:8080"));
         serverInput.setTextColor(Color.WHITE);
         serverInput.setHintTextColor(Color.GRAY);
         serverInput.setSingleLine(true);
         root.addView(serverInput);
-
-        Button read = new Button(this);
-        read.setText("読む");
-        read.setOnClickListener(v -> readAloud(prefs));
-        root.addView(read);
-
-        Button stop = new Button(this);
-        stop.setText("止める");
-        stop.setOnClickListener(v -> { playing = false; });
-        root.addView(stop);
 
         status = label("", 14);
         root.addView(status);
@@ -115,6 +138,63 @@ public class MainActivity extends Activity {
         setContentView(scroll);
 
         handleIntent(getIntent());
+    }
+
+    private void selectVoice(int index) {
+        selectedVoice = index;
+        for (int i = 0; i < voiceChips.size(); i++) {
+            Button chip = voiceChips.get(i);
+            chip.setBackgroundColor(i == index
+                    ? VOICE_COLORS[i] : Color.rgb(55, 58, 66));
+            chip.setTextColor(Color.WHITE);
+        }
+    }
+
+    private void addLine(String initial) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, 8, 0, 8);
+        // Character avatar block, coloured per selected voice
+        TextView avatar = label(VOICES[selectedVoice], 14);
+        avatar.setGravity(android.view.Gravity.CENTER);
+        avatar.setBackgroundColor(VOICE_COLORS[selectedVoice]);
+        avatar.setLayoutParams(new LinearLayout.LayoutParams(110, 110));
+        row.addView(avatar);
+        EditText input = new EditText(this);
+        input.setText(initial);
+        input.setHint("テキスト / {ipa:/kʲoː/}");
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(Color.GRAY);
+        input.setBackgroundColor(Color.rgb(42, 45, 53));
+        input.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(input);
+        lineInputs.add(input);
+        Button play = new Button(this);
+        play.setText("▶");
+        play.setOnClickListener(v -> {
+            SharedPreferences prefs = getSharedPreferences("ipayomi", MODE_PRIVATE);
+            readText(prefs, input.getText().toString());
+        });
+        row.addView(play);
+        Button delete = new Button(this);
+        delete.setText("✕");
+        delete.setOnClickListener(v -> {
+            linesBox.removeView(row);
+            lineInputs.remove(input);
+        });
+        row.addView(delete);
+        linesBox.addView(row);
+        textInput = input;
+    }
+
+    private void readAll(SharedPreferences prefs) {
+        StringBuilder all = new StringBuilder();
+        for (EditText input : lineInputs) {
+            String t = input.getText().toString().trim();
+            if (!t.isEmpty()) all.append(t).append("\n");
+        }
+        readText(prefs, all.toString());
     }
 
     @Override
@@ -142,12 +222,11 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> status.setText(msg));
     }
 
-    private void readAloud(SharedPreferences prefs) {
-        String text = textInput.getText().toString();
+    private void readText(SharedPreferences prefs, String text) {
         String server = serverInput.getText().toString().trim()
                 .replaceAll("/+$", "");
         prefs.edit().putString("server", server).apply();
-        String voice = VOICES[voiceSpinner.getSelectedItemPosition()];
+        String voice = VOICES[selectedVoice];
         double speed = 0.5 + speedBar.getProgress() * 0.1;
         boolean wholeIpa = ipaMode.isChecked();
         playing = true;
