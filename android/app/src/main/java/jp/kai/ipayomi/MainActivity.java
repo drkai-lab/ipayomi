@@ -42,6 +42,8 @@ public class MainActivity extends Activity {
     private EditText textInput;
     private EditText serverInput;
     private CheckBox ipaMode;
+    private CheckBox fallbackTts;
+    private android.speech.tts.TextToSpeech tts;
     private Spinner voiceSpinner;
     private SeekBar speedBar;
     private TextView status;
@@ -63,6 +65,10 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(32, 32, 32, 32);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(32, insets.getSystemWindowInsetTop() + 24, 32, 32);
+            return insets;
+        });
         root.setBackgroundColor(Color.rgb(30, 32, 38));
 
         // Header like VOICEVOX: app name + play all
@@ -74,6 +80,7 @@ public class MainActivity extends Activity {
         header.addView(title);
         Button playAll = new Button(this);
         playAll.setText("▶ すべて再生");
+        playAll.setAllCaps(false);
         playAll.setOnClickListener(v -> readAll(prefs));
         header.addView(playAll);
         Button stop = new Button(this);
@@ -90,6 +97,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < VOICES.length; i++) {
             Button chip = new Button(this);
             chip.setText(VOICES[i]);
+            chip.setAllCaps(false);
             final int index = i;
             chip.setOnClickListener(v -> selectVoice(index));
             voiceChips.add(chip);
@@ -124,11 +132,23 @@ public class MainActivity extends Activity {
         root.addView(label("aquestalk-server URL", 13));
         serverInput = new EditText(this);
         serverInput.setHint("http://192.168.1.10:8080");
-        serverInput.setText(prefs.getString("server", "http://localhost:8080"));
+        serverInput.setText(prefs.getString("server", "http://100.79.16.39:8080"));
         serverInput.setTextColor(Color.WHITE);
         serverInput.setHintTextColor(Color.GRAY);
         serverInput.setSingleLine(true);
         root.addView(serverInput);
+
+        Button discover = new Button(this);
+        discover.setText("サーバーを自動で探す");
+        discover.setAllCaps(false);
+        discover.setOnClickListener(v -> discoverServer(prefs));
+        root.addView(discover);
+
+        fallbackTts = new CheckBox(this);
+        fallbackTts.setText("サーバーが無いとき端末の音声で読む（ゆっくり声ではない）");
+        fallbackTts.setTextColor(Color.WHITE);
+        fallbackTts.setChecked(true);
+        root.addView(fallbackTts);
 
         status = label("", 14);
         root.addView(status);
@@ -245,9 +265,110 @@ public class MainActivity extends Activity {
                 }
                 setStatus("読み終わりました: " + koe);
             } catch (Exception e) {
-                setStatus("エラー: " + e.getMessage());
+                if (fallbackTts.isChecked()) {
+                    try {
+                        List<Ipa.Phrase> phrases = Ipa.textToPhrases(text, wholeIpa);
+                        setStatus("サーバーに繋がらないため端末の音声で読みます");
+                        speakOnDevice(phrases);
+                        setStatus("読み終わりました（端末の音声）");
+                    } catch (Exception e2) {
+                        setStatus("エラー: " + e2.getMessage());
+                    }
+                } else {
+                    setStatus("エラー: " + e.getMessage()
+                            + "（サーバー自動探索を試してください）");
+                }
             }
         }).start();
+    }
+
+    private boolean probe(String base) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection)
+                    new URL(base + "/v1/audio/speech").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setConnectTimeout(1200);
+            conn.setReadTimeout(3000);
+            conn.setDoOutput(true);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write("{\"model\":\"tts-1\",\"input\":\"あ\",\"voice\":\"f1\",\"response_format\":\"wav\"}"
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+            return conn.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Find aquestalk-server: saved URL, thx tailnet, then LAN scan. */
+    private void discoverServer(SharedPreferences prefs) {
+        setStatus("サーバーを探しています…");
+        new Thread(() -> {
+            java.util.List<String> candidates = new java.util.ArrayList<>();
+            candidates.add(serverInput.getText().toString().trim().replaceAll("/+$", ""));
+            candidates.add("http://100.79.16.39:8080"); // thx tailnet
+            try {
+                java.net.InetAddress local = java.net.InetAddress.getLocalHost();
+                for (java.net.NetworkInterface ni :
+                        java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                    for (java.net.InetAddress addr :
+                            java.util.Collections.list(ni.getInetAddresses())) {
+                        String host = addr.getHostAddress();
+                        if (host != null && host.startsWith("192.168.")) {
+                            String prefix = host.substring(0, host.lastIndexOf('.') + 1);
+                            for (int i = 1; i < 255; i++)
+                                candidates.add("http://" + prefix + i + ":8080");
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            // Probe in parallel batches; LAN scan must stay quick.
+            java.util.concurrent.ExecutorService pool =
+                    java.util.concurrent.Executors.newFixedThreadPool(32);
+            java.util.List<java.util.concurrent.Future<String>> futures =
+                    new java.util.ArrayList<>();
+            for (String base : candidates) {
+                futures.add(pool.submit(() -> probe(base) ? base : null));
+            }
+            String found = null;
+            for (java.util.concurrent.Future<String> f : futures) {
+                try {
+                    String r = f.get(6, java.util.concurrent.TimeUnit.SECONDS);
+                    if (r != null) { found = r; break; }
+                } catch (Exception ignored) {}
+            }
+            pool.shutdownNow();
+            if (found != null) {
+                String result = found;
+                runOnUiThread(() -> serverInput.setText(result));
+                prefs.edit().putString("server", result).apply();
+                setStatus("サーバーが見つかりました: " + result);
+            } else {
+                setStatus("サーバーが見つかりません。PCでaquestalk-serverを起動するか、"
+                        + "端末の音声フォールバックを使ってください。");
+            }
+        }).start();
+    }
+
+    private void speakOnDevice(List<Ipa.Phrase> phrases) throws Exception {
+        if (tts == null) {
+            java.util.concurrent.CountDownLatch latch =
+                    new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> tts = new android.speech.tts.TextToSpeech(this, st -> {
+                if (st == android.speech.tts.TextToSpeech.SUCCESS)
+                    tts.setLanguage(java.util.Locale.JAPANESE);
+                latch.countDown();
+            }));
+            latch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        for (Ipa.Phrase phrase : phrases) {
+            if (!playing) break;
+            String id = "p" + System.nanoTime();
+            tts.speak(phrase.kana, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id);
+            while (playing && tts.isSpeaking()) Thread.sleep(80);
+            if (phrase.pauseMs > 0 && playing) Thread.sleep(phrase.pauseMs);
+        }
     }
 
     private byte[] synthesize(String server, String input, String voice,
