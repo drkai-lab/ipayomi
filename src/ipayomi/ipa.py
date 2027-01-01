@@ -64,7 +64,7 @@ SMALL_ROWS = {
     "f": "ふぁふぃふふぇふぉ", "v": "ヴァヴィヴヴェヴォ",
     "kw": "くぁくぃくくぇくぉ", "gw": "ぐぁぐぃぐぐぇぐぉ",
     "y": "やいゆいぇよ",
-    "dy": "ぢゃぢぢゅぢぇぢょ", "ty": "てゃてぃてゅてぇてょ",
+    "dy": "ぢゃぢぢゅじぇぢょ", "ty": "てゃてぃてゅてぇてょ",
     "sy": "すゃすぃすゅすぇすょ", "zy": "ずゃずぃずゅずぇずょ",
     "hw": "ふぁふぃふふぇふぉ",
     "w": "わうぃううぇを",
@@ -194,6 +194,11 @@ def ipa_to_phrases(text: str, *, strict: bool = False) -> list[Phrase]:
 
         # --- moraic nasal ------------------------------------------------
         if ch in NASALS or (ch in AMBIG_NASALS and _nasal_is_moraic(s, i)):
+            # Palatalised nasal coda (e.g. Russian день [dʲenʲ]): に/み.
+            if i + 1 < n and s[i + 1] == "ʲ" and ch in "nm":
+                add_mora("に" if ch == "n" else "み", "i")
+                i = _skip_diacritics(s, i + 2)
+                continue
             add_mora("ん"); i += 1
             i = _skip_diacritics(s, i)
             continue
@@ -246,7 +251,7 @@ def ipa_to_phrases(text: str, *, strict: bool = False) -> list[Phrase]:
             # the usual Japanese repair (e.g. final [k] -> く).
             if geminate:
                 add_mora("っ")
-            release = "i" if cons in ("sh", "zh", "ch") else "u"
+            release = "i" if cons in ("sh", "zh", "ch", "y") else "u"
             add_mora(_kana_for(cons, release), release)
             i = j
             continue
@@ -270,6 +275,11 @@ def ipa_to_phrases(text: str, *, strict: bool = False) -> list[Phrase]:
             i = j
             continue
 
+        if ch in "ʲʷ":
+            # Stray palatalisation/labialisation mark: glide release.
+            add_mora("い" if ch == "ʲ" else "う", "i" if ch == "ʲ" else "u")
+            i += 1
+            continue
         if unicodedata.category(ch).startswith("M"):
             i += 1; continue  # stray combining mark
         raise IPAError(f"unsupported IPA symbol {ch!r} at position {i} "

@@ -49,7 +49,7 @@ public final class Ipa {
             {"dz", "づぁづぃづづぇづぉ"}, {"f", "ふぁふぃふふぇふぉ"},
             {"v", "ヴァヴィヴヴェヴォ"}, {"kw", "くぁくぃくくぇくぉ"},
             {"gw", "ぐぁぐぃぐぐぇぐぉ"}, {"y", "やいゆいぇよ"},
-            {"dy", "ぢゃぢぢゅぢぇぢょ"}, {"ty", "てゃてぃてゅてぇてょ"},
+            {"dy", "ぢゃぢぢゅじぇぢょ"}, {"ty", "てゃてぃてゅてぇてょ"},
             {"sy", "すゃすぃすゅすぇすょ"}, {"zy", "ずゃずぃずゅずぇずょ"},
             {"hw", "ふぁふぃふふぇふぉ"}, {"w", "わうぃううぇを"},
         };
@@ -148,6 +148,11 @@ public final class Ipa {
             if ("/[]()".indexOf(ch) >= 0) { i++; continue; }
             if (ch == 'ɴ' || ch == 'N'
                     || ("mnŋ".indexOf(ch) >= 0 && nasalIsMoraic(s, i))) {
+                if (i + 1 < n && s.charAt(i + 1) == 'ʲ' && (ch == 'n' || ch == 'm')) {
+                    String kana = ch == 'n' ? "に" : "み";
+                    moras.add(kana); moraVowels.add('i'); koe.add(kana);
+                    i = skipMarks(s, i + 2); continue;
+                }
                 moras.add("ん"); moraVowels.add('\0'); koe.add("ん");
                 i = skipMarks(s, i + 1); continue;
             }
@@ -200,7 +205,7 @@ public final class Ipa {
                 }
                 if (geminate) { moras.add("っ"); moraVowels.add('\0'); koe.add("っ"); }
                 char release = (cons.equals("sh") || cons.equals("zh")
-                        || cons.equals("ch")) ? 'i' : 'u';
+                        || cons.equals("ch") || cons.equals("y")) ? 'i' : 'u';
                 String kana = kanaFor(cons, release);
                 moras.add(kana); moraVowels.add(release); koe.add(kana);
                 i = j; continue;
@@ -219,6 +224,11 @@ public final class Ipa {
                     if (lng) { moras.add("ー"); moraVowels.add(vowel); koe.add("ー"); }
                 }
                 i = j; continue;
+            }
+            if (ch == 'ʲ' || ch == 'ʷ') {
+                String kana = ch == 'ʲ' ? "い" : "う";
+                moras.add(kana); moraVowels.add(ch == 'ʲ' ? 'i' : 'u'); koe.add(kana);
+                i++; continue;
             }
             if (isMark(ch)) { i++; continue; }
             throw new IllegalArgumentException(
